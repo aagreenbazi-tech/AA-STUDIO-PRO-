@@ -22,32 +22,49 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle 8.9
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
       - name: Accept Android SDK licenses
         run: |
-          set +e
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
-          sdk_status=${PIPESTATUS[1]}
-          set -e
-          exit "$sdk_status"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
 
-      - name: Install Android SDK packages
+      - name: Install Android SDK
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
 
       - name: Extract Android source
-        run: unzip -o AA_STUDIO_PRO_Android_Source.zip -d source
+        run: |
+          unzip -o AA_STUDIO_PRO_Android_Source.zip -d source
 
       - name: Build APK
         working-directory: source/AA_STUDIO_PRO_Android_Source
-        run: gradle assembleDebug
+        run: |
+          gradle clean assembleDebug --stacktrace
+
+      - name: Verify APK contents
+        run: |
+          APK="source/AA_STUDIO_PRO_Android_Source/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          echo "APK FILE INFORMATION"
+          ls -lh "$APK"
+          echo "APK CONTENTS"
+          unzip -l "$APK"
+          echo "CHECK DEX FILE"
+          unzip -l "$APK" | grep 'classes.dex'
+          echo "CHECK SIGNATURE"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
+          echo "CHECK PACKAGE"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: AA-STUDIO-PRO-APK
           path: source/AA_STUDIO_PRO_Android_Source/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
